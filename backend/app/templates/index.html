@@ -7,7 +7,7 @@
     <h1 class="text-4xl font-bold text-gray-900 mb-4">求职者公司深度分析平台</h1>
     <p class="text-lg text-gray-600 mb-10">自动爬取公开信息，AI 多维度分析公司，生成客观中立评估报告</p>
 
-    <form id="search-form" hx-post="/api/companies/search" hx-indicator="#search-spinner" class="space-y-6">
+    <form id="search-form" hx-post="/api/companies/search" hx-indicator="#search-spinner" hx-target="#search-result" class="space-y-6">
         <div class="flex gap-3 max-w-xl mx-auto">
             <input type="text" name="company_name" placeholder="输入公司名称..." required
                    class="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg">
@@ -39,6 +39,17 @@
                 <span>正在提交分析请求...</span>
             </div>
         </div>
+
+        <div id="search-result"></div>
     </form>
 </div>
+
+<script>
+document.getElementById('search-form').addEventListener('htmx:afterRequest', function(event) {
+    if (event.detail.xhr.status === 200) {
+        var data = JSON.parse(event.detail.xhr.responseText);
+        window.location.href = '/analyses/' + data.analysis_id + '/progress';
+    }
+});
+</script>
 {% endblock %}

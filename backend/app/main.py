@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from fastapi.responses import HTMLResponse
 from pathlib import Path
 
 from app.database import init_db
@@ -33,12 +34,48 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 
 @app.get("/")
-async def index():
-    from fastapi.responses import HTMLResponse
+async def index(request: Request):
+    return templates.TemplateResponse("index.html", {"request": request})
 
-    template = templates.get_template("index.html")
-    html = template.render(request=None)
-    return HTMLResponse(content=html)
+
+@app.get("/analyses/{analysis_id}/progress")
+async def progress_page(request: Request, analysis_id: int):
+    return templates.TemplateResponse("progress.html", {"request": request, "analysis_id": analysis_id})
+
+
+@app.get("/analyses/{analysis_id}/report")
+async def report_page(request: Request, analysis_id: int):
+    return templates.TemplateResponse("report.html", {"request": request, "analysis_id": analysis_id})
+
+
+@app.get("/login")
+async def login_page(request: Request):
+    return templates.TemplateResponse("login.html", {"request": request})
+
+
+@app.get("/register")
+async def register_page(request: Request):
+    return templates.TemplateResponse("register.html", {"request": request})
+
+
+@app.get("/history")
+async def history_page(request: Request):
+    return templates.TemplateResponse("history.html", {"request": request})
+
+
+@app.get("/compare")
+async def compare_page(request: Request):
+    return templates.TemplateResponse("compare.html", {"request": request})
+
+
+@app.get("/planner")
+async def planner_page(request: Request):
+    return templates.TemplateResponse("planner_dashboard.html", {"request": request})
+
+
+@app.get("/share/{share_uuid}")
+async def share_report_page(request: Request, share_uuid: str):
+    return templates.TemplateResponse("share_report.html", {"request": request, "share_uuid": share_uuid})
 
 
 @app.get("/health")
