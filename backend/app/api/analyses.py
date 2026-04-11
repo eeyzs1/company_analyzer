@@ -47,15 +47,15 @@ async def get_analysis(analysis_id: int, db: AsyncSession = Depends(get_db)):
     company_result = await db.execute(select(Company).where(Company.id == analysis.company_id))
     company = company_result.scalar_one_or_none()
 
-    async with db.begin():
-        await db.execute(
-            update(Analysis)
-            .where(Analysis.id == analysis_id)
-            .values(
-                overall_score=score_report["overall_score"],
-                recommendation=score_report["recommendation"]["label"],
-            )
+    await db.execute(
+        update(Analysis)
+        .where(Analysis.id == analysis_id)
+        .values(
+            overall_score=score_report["overall_score"],
+            recommendation=score_report["recommendation"]["label"],
         )
+    )
+    await db.commit()
 
     return {
         "id": analysis.id,
@@ -203,7 +203,7 @@ async def upgrade_analysis(
     await db.refresh(new_analysis)
 
     async def run_deep():
-        await task_manager.start_analysis(new_analysis.company_id, "deep")
+        await task_manager.start_analysis(new_analysis.company_id, "deep", analysis_id=new_analysis.id)
 
     background_tasks.add_task(run_deep)
 

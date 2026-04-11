@@ -63,21 +63,28 @@ class TaskManager:
             "review": ReviewCrawler(),
         }
 
-        results = await asyncio.gather(
-            *[
-                self._run_single_crawl(company_id, company_name, source, crawler, task_id)
-                for (source, crawler), task_id in zip(crawlers.items(), task_ids)
-            ],
-            return_exceptions=True,
-        )
+        try:
+            results = await asyncio.gather(
+                *[
+                    self._run_single_crawl(company_id, company_name, source, crawler, task_id)
+                    for (source, crawler), task_id in zip(crawlers.items(), task_ids)
+                ],
+                return_exceptions=True,
+            )
 
-        completed = sum(1 for r in results if not isinstance(r, Exception))
-        self._progress[company_id] = {
-            "phase": "crawling",
-            "current": completed,
-            "total": 4,
-            "percentage": int(completed / 4 * 100),
-        }
+            completed = sum(1 for r in results if not isinstance(r, Exception))
+            self._progress[company_id] = {
+                "phase": "crawling",
+                "current": completed,
+                "total": 4,
+                "percentage": int(completed / 4 * 100),
+            }
+        finally:
+            for crawler in crawlers.values():
+                try:
+                    await crawler.close()
+                except Exception:
+                    pass
 
     async def _run_single_crawl(
         self,
@@ -138,17 +145,18 @@ class TaskManager:
                 )
                 await session.commit()
 
-    async def start_analysis(self, company_id: int, mode: str = "quick") -> int:
-        async with async_session() as session:
-            analysis = Analysis(
-                company_id=company_id,
-                mode=mode,
-                status="pending",
-            )
-            session.add(analysis)
-            await session.flush()
-            analysis_id = analysis.id
-            await session.commit()
+    async def start_analysis(self, company_id: int, mode: str = "quick", analysis_id: Optional[int] = None) -> int:
+        if analysis_id is None:
+            async with async_session() as session:
+                analysis = Analysis(
+                    company_id=company_id,
+                    mode=mode,
+                    status="pending",
+                )
+                session.add(analysis)
+                await session.flush()
+                analysis_id = analysis.id
+                await session.commit()
 
         self._progress[f"analysis_{analysis_id}"] = {
             "phase": "analyzing",

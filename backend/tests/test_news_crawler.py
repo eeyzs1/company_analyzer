@@ -63,8 +63,8 @@ def test_summarize_sentiment(crawler):
 async def test_crawl_with_results(crawler):
     baidu_html = '<html><div class="result"><h3><a href="http://example.com">公司融资成功</a></h3><span class="c-color-gray">百度新闻</span><div class="c-span-last">融资详情</div><span class="c-color-gray2">2024-01-01</span></div></html>'
 
-    with patch.object(crawler, "_fetch", new_callable=AsyncMock) as mock_fetch:
-        mock_fetch.side_effect = [baidu_html, None, None, None, None]
+    with patch.object(crawler, "_fetch_page", new_callable=AsyncMock) as mock_fetch:
+        mock_fetch.side_effect = [baidu_html, None, None]
         result = await crawler.crawl("测试公司")
 
     assert result["company_name"] == "测试公司"
@@ -74,8 +74,8 @@ async def test_crawl_with_results(crawler):
 
 @pytest.mark.asyncio
 async def test_crawl_with_no_results(crawler):
-    with patch.object(crawler, "_fetch", new_callable=AsyncMock) as mock_fetch:
-        mock_fetch.side_effect = [None, None]
+    with patch.object(crawler, "_fetch_page", new_callable=AsyncMock) as mock_fetch:
+        mock_fetch.side_effect = [None, None, None]
         result = await crawler.crawl("测试公司")
 
     assert result["company_name"] == "测试公司"

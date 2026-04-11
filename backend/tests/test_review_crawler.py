@@ -72,10 +72,13 @@ def test_merge_reviews(crawler):
 
 @pytest.mark.asyncio
 async def test_crawl_with_results(crawler):
-    kanzhun_html = '<html><div class="review-item"><span class="score">4.0</span><div class="review-content">不错</div><span class="job-title">工程师</span><span class="date">2024-01</span><div class="pros">福利好</div><div class="cons">加班多</div></div></html>'
+    kanzhun_reviews = [
+        {"rating": 4.0, "content": "不错", "source": "kanzhun", "original_scale": 5},
+    ]
 
-    with patch.object(crawler, "_fetch", new_callable=AsyncMock) as mock_fetch:
-        mock_fetch.side_effect = [kanzhun_html, None]
+    with patch.object(crawler, "_crawl_kanzhun", new_callable=AsyncMock, return_value=kanzhun_reviews), \
+         patch.object(crawler, "_crawl_maimai", new_callable=AsyncMock, return_value=None), \
+         patch.object(crawler, "_crawl_zhihu", new_callable=AsyncMock, return_value=None):
         result = await crawler.crawl("测试公司")
 
     assert result["company_name"] == "测试公司"
@@ -85,8 +88,9 @@ async def test_crawl_with_results(crawler):
 
 @pytest.mark.asyncio
 async def test_crawl_with_no_results(crawler):
-    with patch.object(crawler, "_fetch", new_callable=AsyncMock) as mock_fetch:
-        mock_fetch.side_effect = [None, None]
+    with patch.object(crawler, "_crawl_kanzhun", new_callable=AsyncMock, return_value=None), \
+         patch.object(crawler, "_crawl_maimai", new_callable=AsyncMock, return_value=None), \
+         patch.object(crawler, "_crawl_zhihu", new_callable=AsyncMock, return_value=None):
         result = await crawler.crawl("测试公司")
 
     assert result["company_name"] == "测试公司"

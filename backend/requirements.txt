@@ -12,3 +12,6 @@ pydantic
 pydantic-settings
 weasyprint
 alembic
+openai
+playwright
+bcrypt

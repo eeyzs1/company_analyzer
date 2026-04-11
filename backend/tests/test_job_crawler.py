@@ -61,8 +61,8 @@ def test_merge_jobs(crawler):
 async def test_crawl_with_results(crawler):
     zhipin_html = '<html><div class="job-list-box"><div class="job-card-wrapper"><div class="job-name"><span class="name">Python开发</span><span class="salary">15K-25K</span></div><span class="job-area">北京</span><ul class="tag-list"><li>3-5年</li></ul><div class="company-info"><div class="company-text"><span class="name">技术部</span></div></div></div></div></html>'
 
-    with patch.object(crawler, "_fetch", new_callable=AsyncMock) as mock_fetch:
-        mock_fetch.side_effect = [zhipin_html, None]
+    with patch.object(crawler, "_fetch_page", new_callable=AsyncMock) as mock_fetch:
+        mock_fetch.side_effect = [zhipin_html, None, None]
         result = await crawler.crawl("测试公司")
 
     assert result["company_name"] == "测试公司"
@@ -72,8 +72,8 @@ async def test_crawl_with_results(crawler):
 
 @pytest.mark.asyncio
 async def test_crawl_with_no_results(crawler):
-    with patch.object(crawler, "_fetch", new_callable=AsyncMock) as mock_fetch:
-        mock_fetch.side_effect = [None, None]
+    with patch.object(crawler, "_fetch_page", new_callable=AsyncMock) as mock_fetch:
+        mock_fetch.side_effect = [None, None, None]
         result = await crawler.crawl("测试公司")
 
     assert result["company_name"] == "测试公司"

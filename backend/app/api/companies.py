@@ -36,7 +36,7 @@ async def search_company(
 
     async def run_pipeline():
         task_ids = await task_manager.start_crawl(company.id, company.name)
-        await task_manager.start_analysis(company.id, req.mode)
+        await task_manager.start_analysis(company.id, req.mode, analysis_id=analysis.id)
 
     background_tasks.add_task(run_pipeline)
 

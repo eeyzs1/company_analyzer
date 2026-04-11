@@ -1,7 +1,11 @@
+import logging
 from typing import Optional, List
 import re
+from urllib.parse import quote
 
 from app.crawlers.base import BaseCrawler
+
+logger = logging.getLogger(__name__)
 
 
 class JobCrawler(BaseCrawler):
@@ -15,6 +19,10 @@ class JobCrawler(BaseCrawler):
         if lagou_data:
             results["lagou"] = lagou_data
 
+        liepin_data = await self._crawl_liepin(company_name)
+        if liepin_data:
+            results["liepin"] = liepin_data
+
         jobs = self._merge_jobs(results)
         salary_stats = self._calculate_salary_stats(jobs)
 
@@ -26,71 +34,110 @@ class JobCrawler(BaseCrawler):
         }
 
     async def _crawl_zhipin(self, company_name: str) -> Optional[List[dict]]:
-        html = await self._fetch(
-            "https://www.zhipin.com/web/geek/job",
-            params={"query": "", "city": "101010100", "brandInfo": company_name},
-        )
-        if not html:
+        try:
+            url = f"https://www.zhipin.com/web/geek/job?query=&city=101010100&brandInfo={quote(company_name)}"
+            html = await self._fetch_page(url, wait_selector=".job-list-box", wait_timeout=10000)
+            if not html:
+                return None
+
+            soup = self._parse_html(html)
+            job_items = soup.select(".job-card-wrapper, .job-card-left, .search-job-result .job-list li")
+            if not job_items:
+                return None
+
+            jobs = []
+            for item in job_items:
+                title_el = item.select_one(".job-name .name, .job-title, .name h3")
+                salary_el = item.select_one(".job-name .salary, .salary, .red")
+                location_el = item.select_one(".job-area, .job-city, .area")
+                tags_el = item.select_one(".tag-list, .job-tags")
+                dept_el = item.select_one(".company-info .company-text .name, .info-brand")
+
+                job = {
+                    "title": title_el.get_text(strip=True) if title_el else None,
+                    "salary_range": salary_el.get_text(strip=True) if salary_el else None,
+                    "location": location_el.get_text(strip=True) if location_el else None,
+                    "requirements": [tag.get_text(strip=True) for tag in tags_el.select("li")] if tags_el else [],
+                    "department": dept_el.get_text(strip=True) if dept_el else None,
+                    "source": "zhipin",
+                }
+                if job["title"]:
+                    jobs.append(job)
+
+            return jobs if jobs else None
+        except Exception as e:
+            logger.warning(f"zhipin crawl failed: {e}")
             return None
-
-        soup = self._parse_html(html)
-        job_items = soup.select(".job-list-box .job-card-wrapper")
-        if not job_items:
-            return None
-
-        jobs = []
-        for item in job_items:
-            title_el = item.select_one(".job-name .name")
-            salary_el = item.select_one(".job-name .salary")
-            location_el = item.select_one(".job-area")
-            tags_el = item.select(".tag-list li")
-            dept_el = item.select_one(".company-info .company-text .name")
-
-            job = {
-                "title": title_el.get_text(strip=True) if title_el else None,
-                "salary_range": salary_el.get_text(strip=True) if salary_el else None,
-                "location": location_el.get_text(strip=True) if location_el else None,
-                "requirements": [tag.get_text(strip=True) for tag in tags_el] if tags_el else [],
-                "department": dept_el.get_text(strip=True) if dept_el else None,
-                "source": "zhipin",
-            }
-            if job["title"]:
-                jobs.append(job)
-
-        return jobs if jobs else None
 
     async def _crawl_lagou(self, company_name: str) -> Optional[List[dict]]:
-        html = await self._fetch(
-            "https://www.lagou.com/zhaopin/",
-            params={"kd": company_name},
-        )
-        if not html:
+        try:
+            url = f"https://www.lagou.com/zhaopin/{quote(company_name)}/"
+            html = await self._fetch_page(url, wait_timeout=10000)
+            if not html:
+                return None
+
+            soup = self._parse_html(html)
+            job_items = soup.select(".position-list .item, .list-content .item, .con_list_item")
+            if not job_items:
+                return None
+
+            jobs = []
+            for item in job_items:
+                title_el = item.select_one(".position-name, .p-top a")
+                salary_el = item.select_one(".salary, .money")
+                location_el = item.select_one(".city, .industry")
+                tags_els = item.select(".labels .label, .p-bot span")
+
+                job = {
+                    "title": title_el.get_text(strip=True) if title_el else None,
+                    "salary_range": salary_el.get_text(strip=True) if salary_el else None,
+                    "location": location_el.get_text(strip=True) if location_el else None,
+                    "requirements": [tag.get_text(strip=True) for tag in tags_els] if tags_els else [],
+                    "department": None,
+                    "source": "lagou",
+                }
+                if job["title"]:
+                    jobs.append(job)
+
+            return jobs if jobs else None
+        except Exception as e:
+            logger.warning(f"lagou crawl failed: {e}")
             return None
 
-        soup = self._parse_html(html)
-        job_items = soup.select(".position-list .item")
-        if not job_items:
+    async def _crawl_liepin(self, company_name: str) -> Optional[List[dict]]:
+        try:
+            url = f"https://www.liepin.com/zhaopin/?compKind={quote(company_name)}"
+            html = await self._fetch_page(url, wait_timeout=10000)
+            if not html:
+                return None
+
+            soup = self._parse_html(html)
+            job_items = soup.select(".job-detail-box, .sojob-item-main, .job-info")
+            if not job_items:
+                return None
+
+            jobs = []
+            for item in job_items:
+                title_el = item.select_one(".job-title, .ellipsis-1 a")
+                salary_el = item.select_one(".job-salary, .text-warning")
+                location_el = item.select_one(".job-area, .area")
+                tags_els = item.select(".job-labels span, .labels span")
+
+                job = {
+                    "title": title_el.get_text(strip=True) if title_el else None,
+                    "salary_range": salary_el.get_text(strip=True) if salary_el else None,
+                    "location": location_el.get_text(strip=True) if location_el else None,
+                    "requirements": [tag.get_text(strip=True) for tag in tags_els] if tags_els else [],
+                    "department": None,
+                    "source": "liepin",
+                }
+                if job["title"]:
+                    jobs.append(job)
+
+            return jobs if jobs else None
+        except Exception as e:
+            logger.warning(f"liepin crawl failed: {e}")
             return None
-
-        jobs = []
-        for item in job_items:
-            title_el = item.select_one(".position-name")
-            salary_el = item.select_one(".salary")
-            location_el = item.select_one(".city")
-            tags_el = item.select_all(".labels .label")
-
-            job = {
-                "title": title_el.get_text(strip=True) if title_el else None,
-                "salary_range": salary_el.get_text(strip=True) if salary_el else None,
-                "location": location_el.get_text(strip=True) if location_el else None,
-                "requirements": [tag.get_text(strip=True) for tag in tags_el] if tags_el else [],
-                "department": None,
-                "source": "lagou",
-            }
-            if job["title"]:
-                jobs.append(job)
-
-        return jobs if jobs else None
 
     def _merge_jobs(self, results: dict) -> List[dict]:
         all_jobs = []

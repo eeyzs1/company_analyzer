@@ -1,5 +1,10 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import os
+import logging
 from typing import Optional
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -25,6 +30,10 @@ class Settings(BaseSettings):
     CRAWL_RATE_LIMIT: float = 2.0
     CRAWL_MAX_RETRIES: int = 3
     CRAWL_RETRY_BACKOFF: float = 1.0
+    CRAWL_USE_PLAYWRIGHT: bool = True
+    CRAWL_HEADLESS: bool = True
+    CRAWL_PAGE_TIMEOUT: int = 30000
+    CRAWL_NAVIGATION_TIMEOUT: int = 60000
 
     SCORE_WEIGHTS: dict = {
         "business_overview": 0.15,
@@ -40,3 +49,11 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+if not settings.OPENAI_API_KEY and not settings.CLAUDE_API_KEY:
+    logger.warning(
+        "No LLM API key configured! "
+        "Run 'python setup_llm.py' for guided setup, "
+        "or create .env file with OPENAI_API_KEY. "
+        "Free options: Volcengine Doubao, DeepSeek, Ollama."
+    )
