@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}CompanyAnalyzer - 首页{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto px-4 py-20 text-center">
+    <h1 class="text-4xl font-bold text-gray-900 mb-4">求职者公司深度分析平台</h1>
+    <p class="text-lg text-gray-600 mb-10">自动爬取公开信息，AI 多维度分析公司，生成客观中立评估报告</p>
+
+    <form id="search-form" hx-post="/api/companies/search" hx-indicator="#search-spinner" class="space-y-6">
+        <div class="flex gap-3 max-w-xl mx-auto">
+            <input type="text" name="company_name" placeholder="输入公司名称..." required
+                   class="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg">
+            <button type="submit"
+                    class="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-lg">
+                开始分析
+            </button>
+        </div>
+
+        <div class="flex justify-center gap-6">
+            <label class="flex items-center gap-2 cursor-pointer">
+                <input type="radio" name="mode" value="quick" checked class="text-indigo-600">
+                <span class="text-gray-700">快速扫描</span>
+                <span class="text-sm text-gray-500">(约5分钟)</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+                <input type="radio" name="mode" value="deep" class="text-indigo-600">
+                <span class="text-gray-700">深度分析</span>
+                <span class="text-sm text-gray-500">(约15-30分钟)</span>
+            </label>
+        </div>
+
+        <div id="search-spinner" class="htmx-indicator">
+            <div class="flex justify-center items-center gap-2 text-indigo-600">
+                <svg class="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                </svg>
+                <span>正在提交分析请求...</span>
+            </div>
+        </div>
+    </form>
+</div>
+{% endblock %}
