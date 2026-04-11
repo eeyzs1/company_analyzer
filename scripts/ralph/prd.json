@@ -1,0 +1,305 @@
+{
+  "project": "CompanyAnalyzer",
+  "branchName": "ralph/company-analyzer",
+  "description": "求职者公司深度分析平台 — 纯 Python 技术栈，自动爬取公开信息，AI 多维度分析公司，生成客观中立评估报告",
+  "techStack": {
+    "backend": "FastAPI + SQLAlchemy + SQLite + asyncio",
+    "frontend": "Jinja2 + HTMX + Tailwind CDN (服务端渲染，零 Node.js 依赖)",
+    "crawling": "httpx + BeautifulSoup4 (async)",
+    "ai": "OpenAI / Claude API via httpx",
+    "pdf": "WeasyPrint",
+    "auth": "python-jose + passlib[bcrypt]",
+    "taskQueue": "asyncio + FastAPI BackgroundTasks (无 Redis/Celery)",
+    "cache": "Python functools.lru_cache + SQLite (无 Redis)"
+  },
+  "prerequisites": "只需 Python 3.11+ 和 pip，运行 pip install -r requirements.txt 即可",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "项目初始化与目录结构搭建",
+      "description": "As a developer, I need to initialize the project with a pure Python stack so that all subsequent features can be built without installing anything beyond pip.",
+      "acceptanceCriteria": [
+        "Create project structure: app/ (main package), app/templates/ (Jinja2), app/static/ (CSS/JS), app/api/, app/models/, app/services/, app/crawlers/, migrations/",
+        "Create requirements.txt with: fastapi, uvicorn[standard], sqlalchemy, aiosqlite, jinja2, python-multipart, httpx, beautifulsoup4, python-jose[cryptography], passlib[bcrypt], pydantic, pydantic-settings, weasyprint, alembic",
+        "Create app/main.py with FastAPI app, Jinja2 template mounting, and static files serving",
+        "Create app/config.py with Pydantic Settings for all configuration (DB path, LLM API keys, etc.)",
+        "uvicorn app.main:app --reload starts without errors",
+        "Visiting http://localhost:8000 shows a placeholder page"
+      ],
+      "priority": 1,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-002",
+      "title": "数据库设计与建模 (SQLite + SQLAlchemy)",
+      "description": "As a developer, I need a well-designed SQLite database schema so that all data is properly stored without needing PostgreSQL.",
+      "acceptanceCriteria": [
+        "Create SQLAlchemy models in app/models/models.py: companies (id, name, industry, founded_date, scale, reg_info JSON, business_scope, operating_status, created_at), crawl_tasks (id, company_id FK, source, status, started_at, completed_at), crawl_results (id, task_id FK, source, raw_data JSON, crawled_at), analyses (id, company_id FK, mode, status, overall_score, recommendation, created_at), analysis_dimensions (id, analysis_id FK, dimension_name, score, risk_level, summary, key_findings JSON, evidence JSON), users (id, email, password_hash, role, created_at), user_analyses (id, user_id FK, analysis_id FK)",
+        "Configure SQLAlchemy with aiosqlite for async SQLite access in app/database.py",
+        "Create Alembic migration setup and initial migration script",
+        "Create app/seed.py to populate initial data source registry",
+        "Run alembic upgrade head successfully, verify tables created in company_analyzer.db"
+      ],
+      "priority": 2,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "数据爬取引擎 — 工商信息与公司概况",
+      "description": "As a developer, I need a crawling module for business registration info so that the system has foundational company data.",
+      "acceptanceCriteria": [
+        "Create app/crawlers/base.py with BaseCrawler: async httpx client, rate limiting (configurable requests/sec via asyncio.Semaphore), retry logic (3 retries with exponential backoff), User-Agent rotation",
+        "Create app/crawlers/business_crawler.py inheriting BaseCrawler for business info sources",
+        "Extract: company name, legal representative, registered capital, founding date, business scope, operating status",
+        "Store raw crawl results in crawl_results table with timestamp",
+        "Unit tests for data extraction logic pass (pytest)"
+      ],
+      "priority": 3,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "数据爬取引擎 — 新闻与舆情",
+      "description": "As a developer, I need a module that crawls news and public sentiment data so that the system can identify negative publicity and reputation issues.",
+      "acceptanceCriteria": [
+        "Create app/crawlers/news_crawler.py inheriting BaseCrawler for news sources",
+        "Crawl recent news articles mentioning the company name with pagination support",
+        "Extract: article title, source, date, content snippet, URL",
+        "Implement sentiment pre-classification using keyword matching (positive/neutral/negative)",
+        "Store articles with metadata and sentiment label in database",
+        "Unit tests for news extraction and sentiment classification pass (pytest)"
+      ],
+      "priority": 4,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "title": "数据爬取引擎 — 招聘与薪酬信息",
+      "description": "As a developer, I need a module that crawls job posting and salary data so that the system can analyze compensation structure and hiring trends.",
+      "acceptanceCriteria": [
+        "Create app/crawlers/job_crawler.py inheriting BaseCrawler for job site sources",
+        "Crawl active job postings for the target company",
+        "Extract: job title, salary range, location, requirements, department",
+        "Crawl salary benchmark data for the industry and region",
+        "Store job data with metadata in database",
+        "Unit tests for job data extraction pass (pytest)"
+      ],
+      "priority": 5,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "title": "数据爬取引擎 — 员工评价与公司文化",
+      "description": "As a developer, I need a module that crawls employee reviews so that the system can assess company culture and employee satisfaction.",
+      "acceptanceCriteria": [
+        "Create app/crawlers/review_crawler.py inheriting BaseCrawler for review sources",
+        "Crawl employee reviews and ratings for the target company",
+        "Extract: rating score, review content, job title, date, pros/cons",
+        "Normalize different rating scales to 1-5 range across platforms",
+        "Store review data with metadata in database",
+        "Unit tests for review extraction and normalization pass (pytest)"
+      ],
+      "priority": 6,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-007",
+      "title": "异步任务调度 (asyncio BackgroundTasks)",
+      "description": "As a developer, I need async task scheduling using pure Python so that crawling and analysis run in the background without blocking the API.",
+      "acceptanceCriteria": [
+        "Create app/services/task_manager.py using asyncio: manages crawl and analysis tasks as background coroutines",
+        "Task status tracking in crawl_tasks table: pending → running → completed/failed",
+        "crawl_orchestrator: runs all 4 crawlers concurrently via asyncio.gather",
+        "analysis_orchestrator: runs after crawl completes, processes data through AI service",
+        "GET /api/tasks/{id}/status endpoint returns progress percentage and current phase",
+        "Integration test: submit search, verify background task completes and stores results"
+      ],
+      "priority": 7,
+      "passes": false,
+      "notes": "Replaces Celery+Redis with pure asyncio. No external services needed."
+    },
+    {
+      "id": "US-008",
+      "title": "AI 分析引擎 — 核心分析服务",
+      "description": "As a developer, I need an AI analysis service that processes collected data and generates structured analysis for each dimension.",
+      "acceptanceCriteria": [
+        "Create app/services/analysis_service.py with LLM integration via httpx (support OpenAI and Claude API via configurable provider in config.py)",
+        "Implement 9 dimension prompt templates in app/services/prompts/: business overview, development prospects, management capability, org structure, compensation system, talent development, company culture, negative sentiment, employee treatment",
+        "Each dimension output: summary (2-3 sentences), key findings (3-5 bullet points), evidence citations (source URLs), risk level (high/medium/low)",
+        "Implement quick scan mode: analyze 5 core dimensions with summarized data",
+        "Implement deep analysis mode: analyze all 9 dimensions with full data cross-validation",
+        "Store analysis results in database with version tracking",
+        "Unit tests for analysis pipeline pass (pytest)"
+      ],
+      "priority": 8,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-009",
+      "title": "AI 分析引擎 — 评分与推荐系统",
+      "description": "As a job seeker, I want to see comprehensive scores and a recommendation so that I can quickly judge whether the company is worth joining.",
+      "acceptanceCriteria": [
+        "Implement dimension scoring algorithm: 1-100 scale per dimension based on LLM analysis output",
+        "Implement weighted overall score: business 15%, prospects 15%, management 12%, org 8%, compensation 15%, talent 10%, culture 10%, sentiment 8%, employee 7%",
+        "Generate risk indicators: red (score < 40), yellow (40-70), green (> 70) per dimension",
+        "Generate employment recommendation: 强烈推荐 (≥80), 推荐 (65-79), 谨慎考虑 (45-64), 不推荐 (<45)",
+        "Recommendation includes reasoning summary (2-3 sentences explaining why)",
+        "Score weights stored in config.py and returned via API",
+        "Unit tests for scoring and recommendation logic pass (pytest)"
+      ],
+      "priority": 9,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-010",
+      "title": "后端 API — 认证与公司搜索",
+      "description": "As a developer, I need auth and company search API endpoints so that users can register, login, and search for companies.",
+      "acceptanceCriteria": [
+        "Create app/api/auth.py: POST /api/auth/register (email, password, role; return JWT; validate email; hash with bcrypt), POST /api/auth/login (return JWT; 401 on invalid), GET /api/users/profile (JWT auth required)",
+        "Create app/api/companies.py: POST /api/companies/search (company_name, mode; create background crawl task; return task_id), GET /api/companies/{id} (return company basic info)",
+        "JWT auth middleware using python-jose on protected routes",
+        "Pydantic schemas for request/response validation in app/schemas/",
+        "Integration tests for all endpoints pass (pytest + httpx.AsyncClient)"
+      ],
+      "priority": 10,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-011",
+      "title": "后端 API — 分析结果与对比",
+      "description": "As a developer, I need analysis and comparison API endpoints so that users can retrieve reports and compare companies.",
+      "acceptanceCriteria": [
+        "Create app/api/analyses.py: GET /api/analyses/{id} (full analysis with dimensions, scores, recommendation), GET /api/analyses (paginated list), DELETE /api/analyses/{id} (soft delete), GET /api/analyses/{id}/status (progress percentage)",
+        "POST /api/compare: accept 2-4 analysis IDs; return side-by-side dimension scores",
+        "POST /api/analyses/{id}/upgrade: upgrade quick scan to deep analysis; create new background task",
+        "Integration tests for all endpoints pass (pytest + httpx.AsyncClient)"
+      ],
+      "priority": 11,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-012",
+      "title": "前端 — 基础布局与首页搜索 (Jinja2 + HTMX)",
+      "description": "As a job seeker, I want a clean homepage with a search bar and mode selection so that I can start analyzing a company quickly.",
+      "acceptanceCriteria": [
+        "Create app/templates/base.html: HTML skeleton with Tailwind CDN, HTMX CDN, common nav/header/footer",
+        "Create app/templates/index.html: centered search bar with company name input, mode toggle (快速扫描/深度分析) with descriptions",
+        "HTMX: search form posts to /api/companies/search, on success redirects to /analyses/{task_id}/progress via hx-redirect",
+        "Show loading spinner via HTMX indicator while request in flight",
+        "Show error message via HTMX hx-target on API error",
+        "Responsive: centered on desktop, full-width on mobile",
+        "Visiting http://localhost:8000 shows the homepage correctly"
+      ],
+      "priority": 12,
+      "passes": false,
+      "notes": "No Node.js needed. Jinja2 renders server-side, HTMX handles interactivity, Tailwind CDN for styling."
+    },
+    {
+      "id": "US-013",
+      "title": "前端 — 分析进度页面",
+      "description": "As a job seeker, I want to see the analysis progress so that I know when my report will be ready.",
+      "acceptanceCriteria": [
+        "Create app/templates/progress.html: company name and mode at top, circular progress indicator, status text",
+        "HTMX polling: hx-get='/api/analyses/{id}/status' hx-trigger='every 3s' updates progress bar and status text",
+        "Status phases: '数据采集中...' / 'AI 分析中...' / '报告生成中...' / '分析完成'",
+        "On completion: HTMX redirects to /analyses/{id}/report via hx-redirect",
+        "Show estimated time: quick scan ~5 min, deep analysis ~15-30 min",
+        "Page renders correctly in browser"
+      ],
+      "priority": 13,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-014",
+      "title": "前端 — 分析报告页面",
+      "description": "As a job seeker, I want to view a well-structured analysis report so that I can understand all aspects of the company.",
+      "acceptanceCriteria": [
+        "Create app/templates/report.html: report header with company name, overall score gauge (CSS circular progress), recommendation badge (color-coded), date and mode",
+        "9 dimension cards in CSS grid, each showing: dimension name, score, risk dot (red/yellow/green), one-line summary",
+        "HTMX: click card to expand details via hx-get showing full summary, key findings, evidence links",
+        "Pros section (green border) and Cons section (red border) aggregated from all dimensions",
+        "Risk warnings panel at top listing red/yellow dimensions",
+        "'加入对比' and '导出 PDF' buttons in header",
+        "Responsive: 3-column grid on desktop, 1-column on mobile",
+        "Page renders correctly in browser"
+      ],
+      "priority": 14,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-015",
+      "title": "前端 — 用户认证页面",
+      "description": "As a user, I want to register and login so that I can save my analysis history and access role-specific features.",
+      "acceptanceCriteria": [
+        "Create app/templates/register.html: email, password, confirm password, role selector (求职者/职业规划师)",
+        "Create app/templates/login.html: email, password, '记住我' checkbox",
+        "Form validation: email format, password ≥ 8 chars, passwords match (HTMX + server-side)",
+        "On success: set JWT cookie (httponly), redirect to homepage",
+        "On error: show inline error messages via HTMX",
+        "Pages render correctly in browser"
+      ],
+      "priority": 15,
+      "passes": false,
+      "notes": "Using HTTP-only cookies for JWT instead of localStorage for better security."
+    },
+    {
+      "id": "US-016",
+      "title": "前端 — 分析历史与 PDF 导出",
+      "description": "As a job seeker, I want to view my past analyses and export reports so that I can review and compare companies over time.",
+      "acceptanceCriteria": [
+        "Create app/templates/history.html: table listing all analyses with columns: company name, date, mode, overall score, recommendation, actions (查看/删除)",
+        "HTMX: '删除' shows confirmation, then DELETE /api/analyses/{id}, removes row from DOM",
+        "GET /api/analyses/{id}/pdf: generate PDF using WeasyPrint with company name, overall score, all dimension details, pros/cons, recommendation",
+        "Empty state message when no analyses exist",
+        "Page renders correctly in browser"
+      ],
+      "priority": 16,
+      "passes": false,
+      "notes": "WeasyPrint is a pure Python PDF generator, no external binary needed on Windows with pip install."
+    },
+    {
+      "id": "US-017",
+      "title": "前端 — 公司对比页面",
+      "description": "As a job seeker, I want to compare companies side by side so that I can make informed choices between offers.",
+      "acceptanceCriteria": [
+        "Create app/templates/compare.html: radar chart (Chart.js via CDN) showing dimension scores for 2-4 companies",
+        "Side-by-side table: each row is a dimension, columns are companies, cells show score + risk indicator",
+        "Highlight best score in each row with green background",
+        "Pros/cons comparison section per company",
+        "Overall recommendation comparison at top",
+        "Add/remove companies via HTMX search form",
+        "Page renders correctly in browser"
+      ],
+      "priority": 17,
+      "passes": false,
+      "notes": "Chart.js loaded via CDN for the radar chart. No npm needed."
+    },
+    {
+      "id": "US-018",
+      "title": "前端 — 职业规划师功能",
+      "description": "As a career planner, I want to manage multiple analysis projects and share reports with clients so that I can provide professional career advice.",
+      "acceptanceCriteria": [
+        "Create app/templates/planner_dashboard.html: list of client projects with company name, client name, status",
+        "Create new project form: client name, company name, mode selector",
+        "Share report: generate unique UUID link, GET /share/{uuid} opens read-only report page without login",
+        "Create app/templates/share_report.html: read-only version of report page",
+        "Pages render correctly in browser"
+      ],
+      "priority": 18,
+      "passes": false,
+      "notes": ""
+    }
+  ]
+}
