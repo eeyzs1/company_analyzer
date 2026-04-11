@@ -42,7 +42,7 @@
         "Run alembic upgrade head successfully, verify tables created in company_analyzer.db"
       ],
       "priority": 2,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {

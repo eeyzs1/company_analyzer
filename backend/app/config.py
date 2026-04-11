@@ -1,8 +1,10 @@
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
     APP_NAME: str = "CompanyAnalyzer"
     DEBUG: bool = True
     DATABASE_URL: str = "sqlite+aiosqlite:///./company_analyzer.db"
@@ -35,10 +37,6 @@ class Settings(BaseSettings):
         "negative_sentiment": 0.08,
         "employee_treatment": 0.07,
     }
-
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
 
 
 settings = Settings()
