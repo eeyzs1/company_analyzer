@@ -7,6 +7,8 @@ from pathlib import Path
 
 from app.database import init_db
 from app.api.tasks import router as tasks_router
+from app.api.auth import router as auth_router
+from app.api.companies import router as companies_router
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -20,6 +22,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="CompanyAnalyzer", version="0.1.0", lifespan=lifespan)
 
 app.include_router(tasks_router)
+app.include_router(auth_router)
+app.include_router(companies_router)
 
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
