@@ -27,7 +27,7 @@
         "Visiting http://localhost:8000 shows a placeholder page"
       ],
       "priority": 1,
-      "passes": false,
+      "passes": true,
       "notes": ""
     },
     {
