@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}分析历史 - CompanyAnalyzer{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto px-4 py-8">
+    <h1 class="text-2xl font-bold text-gray-900 mb-6">分析历史</h1>
+
+    <div id="history-content">
+        <div class="text-center text-gray-500 py-12">加载中...</div>
+    </div>
+</div>
+
+<script>
+fetch('/api/analyses/')
+    .then(r => r.json())
+    .then(data => {
+        var items = data.items || [];
+        if (items.length === 0) {
+            document.getElementById('history-content').innerHTML =
+                '<div class="text-center text-gray-500 py-12"><p>暂无分析记录</p><a href="/" class="text-indigo-600 hover:text-indigo-700 mt-2 inline-block">开始第一次分析</a></div>';
+            return;
+        }
+
+        var html = '<div class="bg-white rounded-xl shadow-sm overflow-hidden">';
+        html += '<table class="w-full">';
+        html += '<thead class="bg-gray-50"><tr>';
+        html += '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">公司名称</th>';
+        html += '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">日期</th>';
+        html += '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">模式</th>';
+        html += '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">评分</th>';
+        html += '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">推荐</th>';
+        html += '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th>';
+        html += '</tr></thead><tbody>';
+
+        items.forEach(function(item) {
+            var recColors = {'强烈推荐': 'text-green-600', '推荐': 'text-blue-600', '谨慎考虑': 'text-yellow-600', '不推荐': 'text-red-600'};
+            html += '<tr class="border-t border-gray-100 hover:bg-gray-50">';
+            html += '<td class="px-6 py-4 font-medium text-gray-900">' + (item.company_name || '-') + '</td>';
+            html += '<td class="px-6 py-4 text-gray-600">' + (item.created_at ? new Date(item.created_at).toLocaleDateString('zh-CN') : '-') + '</td>';
+            html += '<td class="px-6 py-4 text-gray-600">' + (item.mode === 'deep' ? '深度分析' : '快速扫描') + '</td>';
+            html += '<td class="px-6 py-4 font-semibold text-indigo-600">' + (item.overall_score || '-') + '</td>';
+            html += '<td class="px-6 py-4 ' + (recColors[item.recommendation] || 'text-gray-600') + '">' + (item.recommendation || '-') + '</td>';
+            html += '<td class="px-6 py-4 space-x-2">';
+            html += '<a href="/analyses/' + item.id + '/report" class="text-indigo-600 hover:text-indigo-700">查看</a>';
+            html += '<button onclick="deleteAnalysis(' + item.id + ', this)" class="text-red-600 hover:text-red-700">删除</button>';
+            html += '</td></tr>';
+        });
+
+        html += '</tbody></table></div>';
+        document.getElementById('history-content').innerHTML = html;
+    });
+
+function deleteAnalysis(id, btn) {
+    if (!confirm('确定删除此分析记录？')) return;
+    fetch('/api/analyses/' + id, {method: 'DELETE'})
+        .then(r => {
+            if (r.ok) {
+                var row = btn.closest('tr');
+                if (row) row.remove();
+            }
+        });
+}
+</script>
+{% endblock %}

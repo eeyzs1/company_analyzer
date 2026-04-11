@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}分析进度 - CompanyAnalyzer{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto px-4 py-16">
+    <div class="bg-white rounded-xl shadow-sm p-8 text-center">
+        <h2 class="text-2xl font-bold text-gray-900 mb-2">分析进行中</h2>
+        <p class="text-gray-500 mb-8">分析ID: {{ analysis_id }}</p>
+
+        <div class="mb-8">
+            <div class="w-32 h-32 mx-auto relative">
+                <svg class="w-32 h-32 transform -rotate-90" viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="54" stroke="#e5e7eb" stroke-width="8" fill="none"/>
+                    <circle id="progress-circle" cx="60" cy="60" r="54" stroke="#4f46e5" stroke-width="8" fill="none"
+                            stroke-dasharray="339.292" stroke-dashoffset="339.292" stroke-linecap="round"/>
+                </svg>
+                <div class="absolute inset-0 flex items-center justify-center">
+                    <span id="progress-text" class="text-2xl font-bold text-indigo-600">0%</span>
+                </div>
+            </div>
+        </div>
+
+        <p id="status-text" class="text-lg text-gray-600 mb-4">数据采集中...</p>
+        <p class="text-sm text-gray-400">
+            {% if mode == 'deep' %}深度分析预计需要15-30分钟{% else %}快速扫描预计需要约5分钟{% endif %}
+        </p>
+
+        <div hx-get="/api/analyses/{{ analysis_id }}/status" hx-trigger="every 3s" hx-target="#status-area" hx-swap="innerHTML">
+            <div id="status-area"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.body.addEventListener('htmx:afterRequest', function(event) {
+    if (event.detail.pathInfo && event.detail.pathInfo.requestPath.includes('/status')) {
+        try {
+            var data = JSON.parse(event.detail.xhr.responseText);
+            var pct = data.progress ? data.progress.percentage : 0;
+            var circumference = 339.292;
+            var offset = circumference - (pct / 100 * circumference);
+            document.getElementById('progress-circle').setAttribute('stroke-dashoffset', offset);
+            document.getElementById('progress-text').textContent = pct + '%';
+
+            var phaseMap = {
+                'crawling': '数据采集中...',
+                'analyzing': 'AI 分析中...',
+                'completed': '分析完成',
+                'failed': '分析失败',
+            };
+            var phase = data.progress ? data.progress.phase : 'unknown';
+            document.getElementById('status-text').textContent = phaseMap[phase] || '处理中...';
+
+            if (data.status === 'completed') {
+                window.location.href = '/analyses/{{ analysis_id }}/report';
+            }
+        } catch(e) {}
+    }
+});
+</script>
+{% endblock %}

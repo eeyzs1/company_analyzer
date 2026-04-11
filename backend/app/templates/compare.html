@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+
+{% block title %}公司对比 - CompanyAnalyzer{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto px-4 py-8">
+    <h1 class="text-2xl font-bold text-gray-900 mb-6">公司对比</h1>
+
+    <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
+        <form id="compare-form" class="flex gap-3 items-end">
+            <div class="flex-1">
+                <label class="block text-sm font-medium text-gray-700 mb-1">添加分析ID</label>
+                <input type="number" id="add-analysis-id" placeholder="输入分析ID"
+                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <button type="button" onclick="addComparison()" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">添加</button>
+        </form>
+    </div>
+
+    <div id="compare-result"></div>
+</div>
+
+<script>
+var analysisIds = [];
+
+function addComparison() {
+    var id = parseInt(document.getElementById('add-analysis-id').value);
+    if (!id || analysisIds.includes(id)) return;
+    if (analysisIds.length >= 4) { alert('最多对比4家公司'); return; }
+    analysisIds.push(id);
+    document.getElementById('add-analysis-id').value = '';
+    loadComparison();
+}
+
+function removeComparison(id) {
+    analysisIds = analysisIds.filter(function(i) { return i !== id; });
+    loadComparison();
+}
+
+function loadComparison() {
+    if (analysisIds.length < 2) {
+        document.getElementById('compare-result').innerHTML = '<div class="text-center text-gray-500 py-12">请添加至少2个分析进行对比</div>';
+        return;
+    }
+
+    fetch('/api/analyses/compare', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({analysis_ids: analysisIds})
+    })
+    .then(r => r.json())
+    .then(data => {
+        var comparisons = data.comparisons || [];
+        var html = '';
+
+        html += '<div class="grid grid-cols-1 md:grid-cols-' + comparisons.length + ' gap-4 mb-6">';
+        comparisons.forEach(function(c) {
+            var recColor = {'green': 'bg-green-100 text-green-800', 'blue': 'bg-blue-100 text-blue-800', 'yellow': 'bg-yellow-100 text-yellow-800', 'red': 'bg-red-100 text-red-800'};
+            var rec = c.recommendation || {};
+            html += '<div class="bg-white rounded-xl shadow-sm p-6 text-center">';
+            html += '<h3 class="text-lg font-bold text-gray-900">' + (c.company_name || '未知') + '</h3>';
+            html += '<div class="text-3xl font-bold text-indigo-600 my-2">' + (c.overall_score || 0) + '</div>';
+            html += '<span class="px-3 py-1 rounded-full text-xs font-medium ' + (recColor[rec.color] || recColor.yellow) + '">' + (rec.label || '-') + '</span>';
+            html += '<button onclick="removeComparison(' + c.analysis_id + ')" class="block mx-auto mt-2 text-xs text-red-500 hover:text-red-700">移除</button>';
+            html += '</div>';
+        });
+        html += '</div>';
+
+        var dimNames = [];
+        comparisons.forEach(function(c) {
+            (c.scored_dimensions || []).forEach(function(d) {
+                if (!dimNames.includes(d.dimension_name)) dimNames.push(d.dimension_name);
+            });
+        });
+
+        html += '<div class="bg-white rounded-xl shadow-sm overflow-hidden">';
+        html += '<table class="w-full"><thead class="bg-gray-50"><tr>';
+        html += '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">维度</th>';
+        comparisons.forEach(function(c) {
+            html += '<th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase">' + (c.company_name || '未知') + '</th>';
+        });
+        html += '</tr></thead><tbody>';
+
+        dimNames.forEach(function(name) {
+            html += '<tr class="border-t border-gray-100">';
+            html += '<td class="px-6 py-3 text-sm text-gray-900">' + name + '</td>';
+            var scores = [];
+            comparisons.forEach(function(c) {
+                var dim = (c.scored_dimensions || []).find(function(d) { return d.dimension_name === name; });
+                var score = dim ? dim.score : '-';
+                scores.push(dim ? dim.score : 0);
+                var riskDot = dim ? (dim.risk_indicator === 'red' ? '🔴' : dim.risk_indicator === 'yellow' ? '🟡' : '🟢') : '';
+                html += '<td class="px-6 py-3 text-center text-sm">' + score + ' ' + riskDot + '</td>';
+            });
+            html += '</tr>';
+        });
+
+        html += '</tbody></table></div>';
+        document.getElementById('compare-result').innerHTML = html;
+
+        if (comparisons.length >= 2) {
+            var canvas = document.createElement('canvas');
+            canvas.id = 'radar-chart';
+            canvas.style.maxHeight = '400px';
+            document.getElementById('compare-result').insertBefore(canvas, document.getElementById('compare-result').firstChild);
+
+            var colors = ['#4f46e5', '#059669', '#d97706', '#dc2626'];
+            var datasets = comparisons.map(function(c, i) {
+                return {
+                    label: c.company_name || '未知',
+                    data: dimNames.map(function(name) {
+                        var dim = (c.scored_dimensions || []).find(function(d) { return d.dimension_name === name; });
+                        return dim ? dim.score : 0;
+                    }),
+                    borderColor: colors[i],
+                    backgroundColor: colors[i] + '20',
+                };
+            });
+
+            new Chart(canvas, {
+                type: 'radar',
+                data: { labels: dimNames, datasets: datasets },
+                options: {
+                    responsive: true,
+                    scales: { r: { min: 0, max: 100 } }
+                }
+            });
+        }
+    });
+}
+
+var urlParams = new URLSearchParams(window.location.search);
+var idsParam = urlParams.get('ids');
+if (idsParam) {
+    idsParam.split(',').forEach(function(id) {
+        var num = parseInt(id.trim());
+        if (num && !analysisIds.includes(num)) analysisIds.push(num);
+    });
+    loadComparison();
+}
+</script>
+{% endblock %}
