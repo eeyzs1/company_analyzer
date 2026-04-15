@@ -85,7 +85,15 @@ echo "OPENAI_API_BASE=http://localhost:11434/v1" >> .env
 echo "OPENAI_MODEL=qwen2.5:7b" >> .env
 ```
 
-### 4. 启动服务
+### 4. 配置公共数据平台（可选，推荐）
+
+系统默认通过网页爬虫获取工商信息，但部分网站有会员墙限制。你可以免费接入各地**公共数据开放平台**获取更权威、更完整的企业工商数据。
+
+👉 **[公共数据平台接入指南](public_data_platform_guide.md)**
+
+按照指南注册对应平台、申请接口、将凭证填入 `.env` 即可。系统会根据公司所在省市自动选择对应平台获取数据。
+
+### 5. 启动服务
 
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -93,7 +101,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 打开浏览器访问 **http://localhost:8000** 即可使用。
 
-### 5. 开始分析
+### 6. 开始分析
 
 1. 在首页输入公司名称（如"阿里巴巴"）
 2. 选择"快速扫描"或"深度分析"
@@ -113,7 +121,11 @@ backend/
 │   │   └── tasks.py          # 任务 API
 │   ├── crawlers/             # 爬虫模块
 │   │   ├── base.py           # Playwright 爬虫基类
-│   │   ├── business_crawler.py  # 工商信息（爱企查/天眼查/企查查）
+│   │   ├── business_crawler.py  # 工商信息（公共数据平台 + 爱企查/天眼查/企查查）
+│   │   ├── location_resolver.py  # 公司省市定位（名称解析）
+│   │   ├── search_location_resolver.py  # 搜索引擎定位 + 爬虫回溯定位
+│   │   ├── public_data_registry.py  # 省市公共数据平台注册表
+│   │   ├── public_data_client.py  # 公共数据平台API客户端
 │   │   ├── news_crawler.py   # 新闻舆情（百度/搜狗/今日头条）
 │   │   ├── job_crawler.py    # 招聘信息（Boss直聘/拉勾/猎聘）
 │   │   └── review_crawler.py # 员工评价（看准网/脉脉/知乎）
@@ -168,6 +180,8 @@ backend/
 | `CRAWL_USE_PLAYWRIGHT` | `true` | 使用 Playwright 爬虫（推荐） |
 | `CRAWL_HEADLESS` | `true` | 无头模式（false 可看到浏览器操作） |
 | `CRAWL_PAGE_TIMEOUT` | `30000` | 页面加载超时（毫秒） |
+| `USE_PUBLIC_DATA_FIRST` | `true` | 优先使用公共数据平台获取工商信息 |
+| `PUBLIC_DATA_CREDENTIALS` | `{}` | 公共数据平台凭证（JSON格式，详见接入指南） |
 | `JWT_SECRET_KEY` | `change-me-in-production` | JWT 密钥（生产环境务必修改） |
 
 ## 运行测试

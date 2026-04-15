@@ -1,3 +1,4 @@
+import json
 import os
 import logging
 from typing import Optional
@@ -34,6 +35,10 @@ class Settings(BaseSettings):
     CRAWL_HEADLESS: bool = True
     CRAWL_PAGE_TIMEOUT: int = 30000
     CRAWL_NAVIGATION_TIMEOUT: int = 60000
+
+    PUBLIC_DATA_CREDENTIALS: dict = {}
+
+    USE_PUBLIC_DATA_FIRST: bool = True
 
     SCORE_WEIGHTS: dict = {
         "business_overview": 0.15,

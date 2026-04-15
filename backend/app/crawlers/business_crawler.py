@@ -3,27 +3,114 @@ from typing import Optional
 from urllib.parse import quote
 
 from app.crawlers.base import BaseCrawler
+from app.crawlers.public_data_client import PublicDataClient
+from app.crawlers.search_location_resolver import SearchLocationResolver
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
 class BusinessCrawler(BaseCrawler):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._public_data_client = None
+        self._search_resolver = None
+
+    def _get_public_data_client(self) -> PublicDataClient:
+        if self._public_data_client is None:
+            self._public_data_client = PublicDataClient()
+            self._public_data_client.load_credentials_from_env()
+        return self._public_data_client
+
+    def _get_search_resolver(self) -> SearchLocationResolver:
+        if self._search_resolver is None:
+            self._search_resolver = SearchLocationResolver()
+        return self._search_resolver
+
     async def crawl(self, company_name: str) -> dict:
         results = {}
+
+        public_data = await self._crawl_public_data(company_name)
+        if public_data and public_data.get("sources"):
+            results["public_data"] = public_data
+            logger.info(f"Public data sources found: {public_data.get('sources')}")
+
+        has_sufficient_data = (
+            public_data
+            and public_data.get("registered_capital")
+            and public_data.get("business_scope")
+        )
+
+        if not has_sufficient_data:
+            logger.info("Public data insufficient, falling back to web scraping")
+            fallback_data = await self._crawl_fallback(company_name)
+            if fallback_data:
+                results["fallback"] = fallback_data
+
+                retry_public = await self._retry_public_data_from_fallback(
+                    company_name, fallback_data, public_data
+                )
+                if retry_public and retry_public.get("sources"):
+                    results["public_data_retry"] = retry_public
+
+        merged = self._merge_all_results(results, company_name)
+        return merged
+
+    async def _crawl_public_data(self, company_name: str) -> Optional[dict]:
+        try:
+            client = self._get_public_data_client()
+            result = await client.fetch_company_info(company_name)
+            if result and result.get("sources"):
+                return result
+        except Exception as e:
+            logger.warning(f"Public data fetch failed: {e}")
+        return None
+
+    async def _retry_public_data_from_fallback(
+        self, company_name: str, fallback_data: dict, initial_public_data: Optional[dict]
+    ) -> Optional[dict]:
+        resolver = self._get_search_resolver()
+        location = resolver.resolve_from_fallback_data(fallback_data, company_name)
+
+        if not location:
+            logger.info("Could not resolve location from fallback data, skipping public data retry")
+            return None
+
+        if initial_public_data and initial_public_data.get("resolved_location"):
+            initial_loc = initial_public_data["resolved_location"]
+            if initial_loc.get("province") == location.get("province"):
+                logger.info("Fallback location same as initial, skipping retry")
+                return None
+
+        logger.info(f"Location resolved from fallback data: {location}, retrying public data fetch")
+        try:
+            client = self._get_public_data_client()
+            result = await client.fetch_company_info(company_name, location_hint=location)
+            if result and result.get("sources"):
+                return result
+        except Exception as e:
+            logger.warning(f"Public data retry failed: {e}")
+        return None
+
+    async def _crawl_fallback(self, company_name: str) -> Optional[dict]:
+        fallback_results = {}
+
         aiqicha_data = await self._crawl_aiqicha(company_name)
         if aiqicha_data:
-            results["aiqicha"] = aiqicha_data
+            fallback_results["aiqicha"] = aiqicha_data
 
         tianyancha_data = await self._crawl_tianyancha(company_name)
         if tianyancha_data:
-            results["tianyancha"] = tianyancha_data
+            fallback_results["tianyancha"] = tianyancha_data
 
         qcc_data = await self._crawl_qichacha(company_name)
         if qcc_data:
-            results["qichacha"] = qcc_data
+            fallback_results["qichacha"] = qcc_data
 
-        merged = self._merge_results(results, company_name)
-        return merged
+        if not fallback_results:
+            return None
+
+        return self._merge_results(fallback_results, company_name)
 
     async def _crawl_aiqicha(self, company_name: str) -> Optional[dict]:
         try:
@@ -215,5 +302,79 @@ class BusinessCrawler(BaseCrawler):
                 merged["operating_status"] = data["operating_status"]
             if not merged["industry"] and data.get("industry"):
                 merged["industry"] = data["industry"]
+
+        return merged
+
+    def _merge_all_results(self, results: dict, company_name: str = "") -> dict:
+        merged = {
+            "company_name": company_name,
+            "legal_representative": None,
+            "registered_capital": None,
+            "founded_date": None,
+            "business_scope": None,
+            "operating_status": None,
+            "industry": None,
+            "unified_social_credit_code": None,
+            "registered_address": None,
+            "company_type": None,
+            "data_source_type": None,
+            "sources": [],
+        }
+
+        public_data = results.get("public_data")
+        if public_data:
+            merged["data_source_type"] = "public_data"
+            merged["sources"] = public_data.get("sources", [])
+            if public_data.get("resolved_location"):
+                merged["resolved_location"] = public_data["resolved_location"]
+
+            for key in [
+                "company_name", "legal_representative", "registered_capital",
+                "founded_date", "business_scope", "operating_status", "industry",
+                "unified_social_credit_code", "registered_address", "company_type",
+            ]:
+                if not merged[key] and public_data.get(key):
+                    merged[key] = public_data[key]
+
+        fallback_data = results.get("fallback")
+        if fallback_data:
+            if merged["data_source_type"] != "public_data":
+                merged["data_source_type"] = "web_scraping"
+            else:
+                merged["data_source_type"] = "public_data+fallback"
+
+            fallback_sources = fallback_data.get("sources", [])
+            merged["sources"] = list(set(merged["sources"] + fallback_sources))
+
+            for key in [
+                "company_name", "legal_representative", "registered_capital",
+                "founded_date", "business_scope", "operating_status", "industry",
+            ]:
+                if not merged[key] and fallback_data.get(key):
+                    merged[key] = fallback_data[key]
+
+        retry_data = results.get("public_data_retry")
+        if retry_data:
+            if not merged["data_source_type"]:
+                merged["data_source_type"] = "public_data"
+            elif "public_data" not in merged["data_source_type"]:
+                merged["data_source_type"] = "public_data+fallback"
+
+            retry_sources = retry_data.get("sources", [])
+            merged["sources"] = list(set(merged["sources"] + retry_sources))
+
+            if retry_data.get("resolved_location") and not merged.get("resolved_location"):
+                merged["resolved_location"] = retry_data["resolved_location"]
+
+            for key in [
+                "company_name", "legal_representative", "registered_capital",
+                "founded_date", "business_scope", "operating_status", "industry",
+                "unified_social_credit_code", "registered_address", "company_type",
+            ]:
+                if not merged[key] and retry_data.get(key):
+                    merged[key] = retry_data[key]
+
+        if not merged["data_source_type"]:
+            merged["data_source_type"] = "none"
 
         return merged
