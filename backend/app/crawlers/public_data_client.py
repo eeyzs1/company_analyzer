@@ -1,9 +1,11 @@
+import asyncio
 import hashlib
 import hmac
 import json
 import logging
 import time
 import uuid
+from collections import OrderedDict
 from typing import Optional
 from urllib.parse import quote
 
@@ -15,11 +17,69 @@ from app.crawlers.search_location_resolver import SearchLocationResolver
 logger = logging.getLogger(__name__)
 
 
+class DataCache:
+    def __init__(self, max_size: int = 500, ttl_seconds: float = 3600.0):
+        self._cache: OrderedDict[str, dict] = OrderedDict()
+        self._max_size = max_size
+        self._ttl = ttl_seconds
+        self._hits = 0
+        self._misses = 0
+
+    def get(self, key: str) -> Optional[dict]:
+        if key in self._cache:
+            entry = self._cache[key]
+            if time.time() - entry["timestamp"] < self._ttl:
+                self._cache.move_to_end(key)
+                self._hits += 1
+                logger.debug(f"Cache HIT for key: {key[:30]}...")
+                return entry["data"]
+            else:
+                del self._cache[key]
+                self._misses += 1
+                return None
+        self._misses += 1
+        return None
+
+    def set(self, key: str, data: dict):
+        if len(self._cache) >= self._max_size:
+            self._cache.popitem(last=False)
+        self._cache[key] = {"data": data, "timestamp": time.time()}
+        logger.debug(f"Cache SET for key: {key[:30]}...")
+
+    def invalidate(self, key: str = None):
+        if key:
+            self._cache.pop(key, None)
+        else:
+            self._cache.clear()
+
+    def clear_expired(self):
+        now = time.time()
+        expired_keys = [k for k, v in self._cache.items() if now - v["timestamp"] >= self._ttl]
+        for k in expired_keys:
+            del self._cache[k]
+
+    @property
+    def stats(self) -> dict:
+        total = self._hits + self._misses
+        return {
+            "size": len(self._cache),
+            "max_size": self._max_size,
+            "ttl": self._ttl,
+            "hits": self._hits,
+            "misses": self._misses,
+            "hit_rate": f"{(self._hits / total * 100):.1f}%" if total > 0 else "N/A",
+        }
+
+    def __len__(self):
+        return len(self._cache)
+
+
 class PublicDataClient:
-    def __init__(self):
+    def __init__(self, cache_ttl: float = 3600.0, cache_max_size: int = 500):
         self.registry = DataPlatformRegistry()
         self.resolver = SearchLocationResolver()
         self._credentials: dict[str, dict] = {}
+        self._cache = DataCache(max_size=cache_max_size, ttl_seconds=cache_ttl)
 
     def configure_credentials(self, credentials: dict[str, dict]):
         self._credentials = credentials
@@ -28,6 +88,17 @@ class PublicDataClient:
         from app.config import settings
         if hasattr(settings, "PUBLIC_DATA_CREDENTIALS") and settings.PUBLIC_DATA_CREDENTIALS:
             self._credentials = settings.PUBLIC_DATA_CREDENTIALS
+
+    @property
+    def cache_stats(self) -> dict:
+        return self._cache.stats
+
+    def clear_cache(self):
+        self._cache.invalidate()
+
+    def _make_cache_key(self, company_name: str, platform_code: str) -> str:
+        raw_key = f"{platform_code}:{company_name}"
+        return hashlib.md5(raw_key.encode("utf-8")).hexdigest()
 
     async def fetch_company_info(self, company_name: str, location_hint: dict = None) -> dict:
         location = location_hint
@@ -48,6 +119,14 @@ class PublicDataClient:
 
         all_results = {}
         for platform in platforms:
+            cache_key = self._make_cache_key(company_name, platform.code)
+            cached_result = self._cache.get(cache_key)
+
+            if cached_result is not None:
+                logger.info(f"Using cached result for '{company_name}' on {platform.platform_name}")
+                all_results[platform.code] = cached_result
+                continue
+
             cred = self._credentials.get(platform.code) or self._credentials.get(province_code)
             if not cred:
                 logger.info(
@@ -60,6 +139,7 @@ class PublicDataClient:
                 result = await self._query_platform(platform, company_name, cred)
                 if result:
                     all_results[platform.code] = result
+                    self._cache.set(cache_key, result)
             except Exception as e:
                 logger.warning(f"Failed to query {platform.platform_name}: {e}")
 
@@ -188,7 +268,7 @@ class PublicDataClient:
             "appKey": app_key,
             "page": "1",
             "rows": "1",
-        })
+        }, method="POST")
         if not total_result or not isinstance(total_result, dict):
             return None
 
@@ -196,32 +276,85 @@ class PublicDataClient:
         if total <= 0:
             return None
 
-        page_size = 100
-        max_pages = 20
+        page_size = 200
+        max_search_time = 15.0
+        max_concurrent = 5
 
-        for page in range(1, min((total // page_size) + 2, max_pages + 1)):
+        import time as _time
+        start_time = _time.time()
+
+        max_pages = min((total // page_size) + 2, 50)
+        search_tasks = []
+        found_result = [None]
+        stop_event = [False]
+
+        async def search_page(page_num: int):
+            if stop_event[0] or (_time.time() - start_time > max_search_time):
+                return None
+
             params = {
                 "appKey": app_key,
-                "page": str(page),
+                "page": str(page_num),
                 "rows": str(page_size),
             }
 
-            result = await self._do_request(url, params=params)
-            if not result or not isinstance(result, dict):
-                continue
+            try:
+                result = await self._do_request(url, params=params, method="POST")
+                if not result or not isinstance(result, dict):
+                    return None
 
-            rows = result.get("data", [])
-            if not rows:
-                break
+                rows = result.get("data", [])
+                for row in rows:
+                    qymc = (row.get("QYMC") or row.get("企业名称") or "").strip()
+                    if self._match_company_name(company_name, qymc):
+                        stop_event[0] = True
+                        found_result[0] = self._normalize_sz_data(row)
+                        logger.info(f"Found company '{qymc}' on page {page_num}")
+                        return found_result[0]
 
-            for row in rows:
-                qymc = (row.get("QYMC") or row.get("企业名称") or "").strip()
-                if company_name in qymc or qymc in company_name:
-                    logger.info(f"Found company '{qymc}' on page {page}")
-                    return self._normalize_sz_data(row)
+                return None
+            except Exception as e:
+                logger.debug(f"Error searching page {page_num}: {e}")
+                return None
 
-        logger.info(f"Company '{company_name}' not found in {platform.platform_name} data")
+        batch_start = 1
+        while batch_start <= max_pages and not found_result[0] and (_time.time() - start_time < max_search_time):
+            batch_end = min(batch_start + max_concurrent - 1, max_pages)
+            batch_pages = list(range(batch_start, batch_end + 1))
+
+            tasks = [search_page(p) for p in batch_pages]
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+            batch_start = batch_end + 1
+
+        elapsed = _time.time() - start_time
+        if found_result[0]:
+            logger.info(f"Company '{company_name}' found in {elapsed:.2f}s")
+            return found_result[0]
+
+        logger.info(f"Company '{company_name}' not found in {platform.platform_name} data (searched in {elapsed:.2f}s)")
         return None
+
+    @staticmethod
+    def _match_company_name(query: str, target: str) -> bool:
+        if not query or not target:
+            return False
+
+        query_clean = query.strip().replace(" ", "").replace("（", "(").replace("）", ")").replace("有限公司", "").replace("股份有限公司", "")
+        target_clean = target.strip().replace(" ", "")
+
+        if query == target or query in target or target in query:
+            return True
+
+        if len(query_clean) >= 4 and query_clean in target_clean:
+            return True
+
+        query_parts = query_clean.replace("(", " ").replace(")", " ").split()
+        matched_parts = sum(1 for p in query_parts if len(p) >= 2 and p in target_clean)
+        if len(query_parts) >= 2 and matched_parts >= min(len(query_parts), 2):
+            return True
+
+        return False
 
     async def _query_token_platform(
         self, platform: PlatformConfig, company_name: str, credentials: dict
@@ -255,6 +388,7 @@ class PublicDataClient:
         url: str,
         headers: Optional[dict] = None,
         params: Optional[dict] = None,
+        method: str = "GET",
     ) -> Optional[dict]:
         try:
             async with httpx.AsyncClient(
@@ -262,7 +396,10 @@ class PublicDataClient:
                 follow_redirects=True,
                 timeout=30.0,
             ) as client:
-                response = await client.get(url, params=params)
+                if method.upper() == "POST":
+                    response = await client.post(url, data=params)
+                else:
+                    response = await client.get(url, params=params)
                 response.raise_for_status()
                 return response.json()
         except httpx.HTTPStatusError as e:
@@ -278,17 +415,58 @@ class PublicDataClient:
             logger.warning(f"Request failed for {url}: {e}")
             return None
 
+    _STATUS_MAP = {
+        "1": "在业", "2": "存续", "3": "迁出", "4": "注销",
+        "5": "吊销", "6": "停业", "7": "清算", "8": "撤销",
+        "9": "非正常户", "10": "待迁入", "11": "歇业",
+        "12": "除名", "13": "责令关闭", "14": "破产", "15": "解散",
+    }
+
+    _INDUSTRY_CATEGORY_MAP = {
+        "A": "农、林、牧、渔业", "B": "采矿业", "C": "制造业",
+        "D": "电力、热力、燃气及水生产和供应业", "E": "建筑业",
+        "F": "批发和零售业", "G": "交通运输、仓储和邮政业",
+        "H": "住宿和餐饮业", "I": "信息传输、软件和信息技术服务业",
+        "J": "金融业", "K": "房地产业", "L": "租赁和商务服务业",
+        "M": "科学研究和技术服务业", "N": "水利、环境和公共设施管理业",
+        "O": "居民服务、修理和其他服务业", "P": "教育",
+        "Q": "卫生和社会工作", "R": "文化、体育和娱乐业",
+        "S": "公共管理、社会保障和社会组织", "T": "国际组织",
+    }
+
     def _normalize_sz_data(self, row: dict) -> dict:
+        def clean_date(val):
+            if not val:
+                return None
+            val_str = str(val).strip()
+            if len(val_str) >= 10:
+                return val_str[:10]
+            return val_str
+
+        def map_status(code):
+            if code is None or str(code).strip() == "":
+                return None
+            code_str = str(code).strip()
+            return self._STATUS_MAP.get(code_str, code_str)
+
+        def map_industry_category(code):
+            if not code or str(code).strip() == "":
+                return None
+            return self._INDUSTRY_CATEGORY_MAP.get(str(code).upper(), str(code))
+
         return {
             "company_name": row.get("QYMC") or row.get("企业名称"),
             "unified_social_credit_code": row.get("TYSHXYDM") or row.get("统一社会信用代码"),
+            "organization_code": row.get("ZZJGDM") or row.get("组织机构代码"),
             "registered_capital": row.get("ZCZB") or row.get("注册资本"),
-            "founded_date": row.get("CLRQ") or row.get("成立日期"),
-            "operating_status": row.get("YYZT") or row.get("企业状态"),
+            "capital_currency": row.get("BIZHONG"),
+            "founded_date": clean_date(row.get("CLRQ") or row.get("成立日期")),
+            "approval_date": clean_date(row.get("HZRQ")),
+            "operating_status": map_status(row.get("YYZT") or row.get("企业状态")),
             "business_scope": row.get("JYFW") or row.get("经营范围"),
             "registered_address": row.get("JYCS") or row.get("经营场所"),
             "industry_code": row.get("HYDM") or row.get("行业代码"),
-            "industry_category": row.get("HYML") or row.get("行业门类"),
+            "industry_category": map_industry_category(row.get("HYML")) or row.get("行业门类"),
             "company_type": row.get("SSZTLX") or row.get("商事主体类型"),
             "registration_number": row.get("ZCH") or row.get("注册号"),
         }
